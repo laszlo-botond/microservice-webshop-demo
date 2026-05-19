@@ -1,0 +1,185 @@
+services:
+
+  # =========================================================
+  # RABBITMQ
+  # =========================================================
+  rabbitmq:
+    image: rabbitmq:3-management
+
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+
+    networks:
+      - micro-net
+
+  # =========================================================
+  # ORDER MYSQL
+  # =========================================================
+  order-db:
+    image: mysql:8.4
+
+    # ports:
+    #   - "3307:3306"
+
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${ORDER_DB_NAME}
+      MYSQL_USER: ${ORDER_DB_USER}
+      MYSQL_PASSWORD: ${ORDER_DB_PASSWORD}
+
+    volumes:
+      - order-mysql-data:/var/lib/mysql
+      # - ./mysql/order-init.sql:/docker-entrypoint-initdb.d/init.sql
+
+    networks:
+      - micro-net
+
+  # =========================================================
+  # PAYMENT MYSQL
+  # =========================================================
+  payment-db:
+    image: mysql:8.4
+
+    # ports:
+    #   - "3308:3306"
+
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${PAYMENT_DB_NAME}
+      MYSQL_USER: ${PAYMENT_DB_USER}
+      MYSQL_PASSWORD: ${PAYMENT_DB_PASSWORD}
+
+    volumes:
+      - payment-mysql-data:/var/lib/mysql
+      # - ./mysql/payment-init.sql:/docker-entrypoint-initdb.d/init.sql
+
+    networks:
+      - micro-net
+
+  # =========================================================
+  # REVIEW DATABASE (POSTGRESQL)
+  # =========================================================
+  review-db:
+    image: postgres:16
+
+    # ports:
+    #   - "5435:5432"
+
+    environment:
+      POSTGRES_DB: ${REVIEW_DB_NAME}
+      POSTGRES_USER: ${REVIEW_DB_USER}
+      POSTGRES_PASSWORD: ${REVIEW_DB_PASSWORD}
+
+    volumes:
+      - review-postgres-data:/var/lib/postgresql/data
+      # - ./postgres/review-init.sql:/docker-entrypoint-initdb.d/init.sql
+
+    networks:
+      - micro-net
+
+  # =========================================================
+  # ORDER SERVICE
+  # =========================================================
+  order-service:
+    build:
+      context: ../order-service
+
+    ports:
+      - "8081:8080"
+
+    depends_on:
+      - rabbitmq
+      - order-db
+
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://order-db:3306/${ORDER_DB_NAME}?createDatabaseIfNotExist=true&autoReconnect=true&allowPublicKeyRetrieval=true&useSSL=false
+      SPRING_DATASOURCE_USERNAME: ${ORDER_DB_USER}
+      SPRING_DATASOURCE_PASSWORD: ${ORDER_DB_PASSWORD}
+
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+
+    networks:
+      - micro-net
+
+  # =========================================================
+  # PAYMENT SERVICE
+  # =========================================================
+  payment-service:
+    build:
+      context: ../payment-service
+
+    ports:
+      - "8082:8080"
+
+    depends_on:
+      - rabbitmq
+      - payment-db
+
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://payment-db:3306/${PAYMENT_DB_NAME}?createDatabaseIfNotExist=true&autoReconnect=true&allowPublicKeyRetrieval=true&useSSL=false
+      SPRING_DATASOURCE_USERNAME: ${PAYMENT_DB_USER}
+      SPRING_DATASOURCE_PASSWORD: ${PAYMENT_DB_PASSWORD}
+
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+
+    networks:
+      - micro-net
+
+  # =========================================================
+  # REVIEW SERVICE
+  # =========================================================
+  review-service:
+    build:
+      context: ../review-service
+
+    ports:
+      - "8083:8080"
+
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://review-db:5432/${REVIEW_DB_NAME}
+      SPRING_DATASOURCE_USERNAME: ${REVIEW_DB_USER}
+      SPRING_DATASOURCE_PASSWORD: ${REVIEW_DB_PASSWORD}
+
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+
+    depends_on:
+      - rabbitmq
+      - review-db
+
+    networks:
+      - micro-net
+
+  # =========================================================
+  # FRONTEND
+  # =========================================================
+  frontend:
+    build:
+      context: ../frontend
+
+    ports:
+      - "3000:80"
+
+    environment:
+      VITE_ORDER_API_URL: ${VITE_ORDER_API_URL}
+
+    depends_on:
+      - order-service
+
+    networks:
+      - micro-net
+
+networks:
+  micro-net:
+
+volumes:
+  order-mysql-data:
+  payment-mysql-data:
+  review-postgres-data:
